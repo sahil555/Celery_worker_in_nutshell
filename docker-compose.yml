@@ -1,15 +1,46 @@
 services:
   redis:
     image: redis:latest
-    container_name: redis_cache
     ports:
       - "6379:6379"
     volumes:
       - redis_data:/data
-    
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    command: uvicorn api:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      CRICKET_API_URL: ${CRICKET_API_URL:-}
+      CRICKET_API_KEY: ${CRICKET_API_KEY:-}
+      NVD_API_KEY: ${NVD_API_KEY:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: celery -A tasks:app worker --loglevel=info
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/0
+      CRICKET_API_URL: ${CRICKET_API_URL:-}
+      CRICKET_API_KEY: ${CRICKET_API_KEY:-}
+      NVD_API_KEY: ${NVD_API_KEY:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+
   redis-commander:
     image: rediscommander/redis-commander:latest
-    container_name: redis_commander
     environment:
       - REDIS_HOSTS=local:redis:6379
     ports:
